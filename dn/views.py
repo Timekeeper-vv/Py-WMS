@@ -1848,6 +1848,15 @@ class DnDispatchViewSet(viewsets.ModelViewSet):
         qs = self.get_object()
         if qs.dn_status != 4:
             raise APIException({"detail": "This DN Status Not Picked"})
+        # 温控出库拦截：检查出库货品是否存在未处理的超温告警
+        from temperature.utils import batch_has_pending_alert
+        _dn_code = str(self.request.data.get('dn_code', ''))
+        _blocked = []
+        for _d in DnDetailModel.objects.filter(openid=self.request.auth.openid, dn_code=_dn_code, dn_status=4):
+            if batch_has_pending_alert(_d.goods_code):
+                _blocked.append(_d.goods_code)
+        if _blocked:
+            raise APIException({"detail": "出库拦截：货品 %s 存在未处理的超温告警，请先到温控大屏处理告警后再发货" % ', '.join(sorted(set(_blocked)))})
         else:
             qs.dn_status = 5
             data = self.request.data

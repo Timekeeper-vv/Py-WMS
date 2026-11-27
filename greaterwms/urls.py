@@ -41,6 +41,7 @@ urlpatterns = [
     path('goodsorigin/', include('goodsorigin.urls')),
     path('scanner/', include('scanner.urls')),
     path('payment/', include('payment.urls')),
+    path('temperature/', include('temperature.urls')),
     path('login/', include('userlogin.urls')),
     path('register/', include('userregister.urls')),
     path('uploadfile/', include('uploadfile.urls')),

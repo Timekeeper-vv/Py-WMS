@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>冷链仓储温控监控大屏</title>
+<script src="/static/js/echarts.min.js"></script>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    background: #0a1929;
+    color: #e0f2fe;
+    font-family: "Microsoft YaHei", "PingFang SC", sans-serif;
+    min-height: 100vh;
+    padding: 16px;
+  }
+  .header {
+    display: flex; justify-content: space-between; align-items: center;
+    background: linear-gradient(90deg, #0c2a4a, #0a1929);
+    border: 1px solid #1e3a5f; border-radius: 8px;
+    padding: 14px 24px; margin-bottom: 16px;
+  }
+  .header h1 { font-size: 26px; color: #38bdf8; letter-spacing: 4px;
+    text-shadow: 0 0 12px rgba(56,189,248,.5); }
+  .header .clock { font-size: 20px; color: #7dd3fc; }
+  .stats { display: flex; gap: 24px; }
+  .stat { text-align: center; }
+  .stat .num { font-size: 28px; font-weight: bold; color: #fbbf24; }
+  .stat .lbl { font-size: 12px; color: #94a3b8; }
+  .row { display: flex; gap: 16px; margin-bottom: 16px; }
+  .cards { flex: 1; display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+  .card {
+    background: #0f2942; border: 1px solid #1e3a5f; border-radius: 8px;
+    padding: 16px; text-align: center; transition: all .3s;
+  }
+  .card.abnormal { border-color: #ef4444; box-shadow: 0 0 16px rgba(239,68,68,.4);
+    animation: blink 1.2s infinite; }
+  @keyframes blink { 0%,100%{opacity:1} 50%{opacity:.6} }
+  .card .loc { font-size: 14px; color: #94a3b8; margin-bottom: 6px; }
+  .card .temp { font-size: 36px; font-weight: bold; }
+  .card .hum { font-size: 12px; color: #64748b; margin-top: 4px; }
+  .card.normal .temp { color: #4ade80; }
+  .card.abnormal .temp { color: #ef4444; }
+  .panel { background: #0f2942; border: 1px solid #1e3a5f; border-radius: 8px; padding: 16px; }
+  .panel h3 { font-size: 16px; color: #38bdf8; margin-bottom: 12px; padding-left: 10px;
+    border-left: 3px solid #38bdf8; }
+  .chart { width: 100%; height: 340px; }
+  .chart-row { display: flex; gap: 16px; }
+  .left { flex: 2; }
+  .right { flex: 1; }
+  .alert-list { max-height: 340px; overflow-y: auto; }
+  .alert-item {
+    background: #1a1a2e; border-left: 3px solid #ef4444; border-radius: 4px;
+    padding: 10px 12px; margin-bottom: 8px; font-size: 13px;
+  }
+  .alert-item.handled { border-left-color: #475569; opacity: .5; }
+  .alert-item .msg { color: #fca5a5; margin-bottom: 4px; }
+  .alert-item .meta { display: flex; justify-content: space-between; font-size: 11px; color: #94a3b8; }
+  .alert-item button {
+    background: #0c4a6e; border: 1px solid #38bdf8; color: #7dd3fc;
+    padding: 2px 10px; border-radius: 3px; cursor: pointer; font-size: 11px;
+  }
+  .alert-item button:hover { background: #38bdf8; color: #0a1929; }
+  .trace-box { padding: 10px 16px; }
+  .trace-box input {
+    background: #0a1929; border: 1px solid #1e3a5f; color: #e0f2fe;
+    padding: 6px 12px; border-radius: 4px; width: 200px; margin-right: 8px;
+  }
+  .trace-box button {
+    background: #0c4a6e; border: 1px solid #38bdf8; color: #7dd3fc;
+    padding: 6px 18px; border-radius: 4px; cursor: pointer;
+  }
+  .trace-box button:hover { background: #38bdf8; color: #0a1929; }
+  .trace-axis { margin-top: 12px; }
+  .trace-item { display: flex; align-items: center; padding: 6px 0; font-size: 13px; }
+  .trace-item .dot { width: 12px; height: 12px; border-radius: 50%; margin-right: 10px;
+    background: #4ade80; flex-shrink: 0; }
+  .trace-item.abn .dot { background: #ef4444; box-shadow: 0 0 8px #ef4444; }
+  .trace-item .time { width: 130px; color: #94a3b8; }
+  .trace-item .info { color: #cbd5e1; }
+  .empty { color: #475569; text-align: center; padding: 30px; font-size: 13px; }
+</style>
+</head>
+<body>
+  <div class="header">
+    <h1>❄ 冷链仓储温控监控大屏</h1>
+    <div class="stats">
+      <div class="stat"><div class="num" id="locCount">0</div><div class="lbl">监控点位</div></div>
+      <div class="stat"><div class="num" id="pendingCount" style="color:#ef4444">0</div><div class="lbl">待处理告警</div></div>
+      <div class="stat"><div class="num" id="totalCount">0</div><div class="lbl">告警总数</div></div>
+    </div>
+    <div class="clock" id="clock"></div>
+  </div>
+
+  <div class="row">
+    <div class="cards" id="cards"></div>
+  </div>
+
+  <div class="chart-row">
+    <div class="panel left">
+      <h3>各点位实时温度曲线（℃）</h3>
+      <div id="tempChart" class="chart"></div>
+    </div>
+    <div class="panel right">
+      <h3>超温告警列表</h3>
+      <div class="alert-list" id="alertList"><div class="empty">加载中...</div></div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h3>出库温控拦截演示</h3>
+    <div class="trace-box">
+      <input id="obBatch" placeholder="输入批次号，如 BC001" value="BC001">
+      <button onclick="checkOutbound()">出库校验</button>
+      <button onclick="simulateOutbound()" style="margin-left:8px;background:#7f1d1d;border-color:#ef4444;color:#fca5a5">模拟出库</button>
+      <div id="obResult" style="margin-top:12px"></div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h3>批次全程温度追溯</h3>
+    <div class="trace-box">
+      <input id="batchInput" placeholder="输入批次号，如 BC001" value="BC001">
+      <button onclick="loadTrace()">查询追溯</button>
+      <div class="trace-axis" id="traceAxis"><div class="empty">点击查询查看该批次从入库到出库的全程温度</div></div>
+    </div>
+  </div>
+
+<script>
+const tempChart = echarts.init(document.getElementById('tempChart'));
+const COLORS = {'A-01':'#38bdf8','A-02':'#4ade80','B-01':'#fbbf24','冷藏车-1':'#f472b6'};
+
+function fmtDate(){ const d=new Date(); const p=n=>String(n).padStart(2,'0');
+  return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`; }
+setInterval(()=>{ document.getElementById('clock').textContent = fmtDate(); },1000);
+document.getElementById('clock').textContent = fmtDate();
+
+function loadOverview(){
+  fetch('/temperature/overview/').then(r=>r.json()).then(res=>{
+    if(res.code!==0) return;
+    const d = res.data;
+    document.getElementById('locCount').textContent = d.locations.length;
+    document.getElementById('pendingCount').textContent = d.pending_alerts;
+    document.getElementById('totalCount').textContent = d.total_alerts;
+    const cards = document.getElementById('cards');
+    cards.innerHTML = d.locations.map(loc=>`
+      <div class="card ${loc.is_abnormal?'abnormal':'normal'}">
+        <div class="loc">${loc.location}（${loc.source_type==='truck'?'冷藏车':'冷库'}）</div>
+        <div class="temp">${loc.temperature.toFixed(2)}℃</div>
+        <div class="hum">湿度 ${loc.humidity}% · ${loc.recorded_at}</div>
+      </div>`).join('');
+  }).catch(()=>{});
+}
+
+function loadRecent(){
+  fetch('/temperature/recent/?limit=80').then(r=>r.json()).then(res=>{
+    if(res.code!==0) return;
+    const rows = res.data;
+    // 按 location 分组
+    const groups = {};
+    rows.forEach(r=>{ if(!groups[r.location]) groups[r.location]=[]; groups[r.location].push(r); });
+    const times = [...new Set(rows.map(r=>r.recorded_at))];
+    const series = Object.keys(groups).map(loc=>({
+      name: loc, type: 'line', smooth: true, symbol: 'circle', symbolSize: 4,
+      lineStyle:{ width: 2 }, itemStyle:{ color: COLORS[loc]||'#94a3b8' },
+      data: groups[loc].map(r=>[r.recorded_at, r.temperature])
+    }));
+    // 超温点红色散点
+    const abnPoints = rows.filter(r=>r.is_abnormal).map(r=>({ value:[r.recorded_at, r.temperature], name:r.location }));
+    if(abnPoints.length) series.push({ name:'超温点', type:'scatter', symbolSize:12,
+      itemStyle:{ color:'#ef4444', borderColor:'#fff', borderWidth:1 }, data: abnPoints });
+    tempChart.setOption({
+      backgroundColor:'transparent',
+      tooltip:{ trigger:'axis', backgroundColor:'#0c2a4a', borderColor:'#38bdf8', textStyle:{color:'#e0f2fe'} },
+      legend:{ data: Object.keys(groups).concat(abnPoints.length?['超温点']:[]), textStyle:{color:'#94a3b8'}, top:0 },
+      grid:{ left:50, right:30, top:40, bottom:30 },
+      xAxis:{ type:'category', data: times, axisLine:{lineStyle:{color:'#1e3a5f'}}, axisLabel:{color:'#94a3b8'} },
+      yAxis:{ type:'value', name:'℃', axisLine:{lineStyle:{color:'#1e3a5f'}}, axisLabel:{color:'#94a3b8'}, splitLine:{lineStyle:{color:'#1e3a5f',type:'dashed'}} },
+      series: series
+    }, true);
+  }).catch(()=>{});
+}
+
+function loadAlerts(){
+  fetch('/temperature/alerts/?limit=30').then(r=>r.json()).then(res=>{
+    if(res.code!==0) return;
+    const list = res.data;
+    const box = document.getElementById('alertList');
+    if(!list.length){ box.innerHTML='<div class="empty">暂无告警，温度正常 ✓</div>'; return; }
+    box.innerHTML = list.map(a=>`
+      <div class="alert-item ${a.status==='已处理'?'handled':''}">
+        <div class="msg">⚠ ${a.message}</div>
+        <div class="meta">
+          <span>${a.location} · ${a.alert_type} · ${a.create_time}</span>
+          ${a.status==='待处理'?`<button onclick="handleAlert(${a.id},this)">处理</button>`:`<span>${a.status}</span>`}
+        </div>
+      </div>`).join('');
+  }).catch(()=>{});
+}
+
+function handleAlert(id, btn){
+  fetch(`/temperature/alerts/${id}/handle/`, {method:'POST'}).then(r=>r.json()).then(res=>{
+    if(res.code===0){ btn.closest('.alert-item').classList.add('handled');
+      btn.outerHTML='<span>已处理</span>'; loadOverview(); }
+  }).catch(()=>{});
+}
+
+function loadTrace(){
+  const batch = document.getElementById('batchInput').value.trim();
+  if(!batch) return;
+  fetch(`/temperature/trace/?batch_no=${encodeURIComponent(batch)}`).then(r=>r.json()).then(res=>{
+    if(res.code!==0) return;
+    const rows = res.data;
+    const box = document.getElementById('traceAxis');
+    if(!rows.length){ box.innerHTML='<div class="empty">该批次暂无温度记录</div>'; return; }
+    box.innerHTML = rows.map(r=>`
+      <div class="trace-item ${r.is_abnormal?'abn':''}">
+        <div class="dot"></div>
+        <div class="time">${r.time}</div>
+        <div class="info">${r.source_type} / ${r.location} · 温度 <b style="color:${r.is_abnormal?'#ef4444':'#4ade80'}">${r.temperature}℃</b>${r.is_abnormal?' ⚠ 超温':''}</div>
+      </div>`).join('');
+  }).catch(()=>{});
+}
+
+function checkOutbound(){
+  const batch = document.getElementById('obBatch').value.trim();
+  if(!batch) return;
+  fetch(`/temperature/outbound/check/?batch_no=${encodeURIComponent(batch)}`).then(r=>r.json()).then(res=>{
+    const box = document.getElementById('obResult');
+    if(res.code!==0){ box.innerHTML=`<div style="color:#ef4444">${res.msg}</div>`; return; }
+    const d = res.data;
+    if(d.can_outbound){
+      box.innerHTML=`<div style="color:#4ade80;padding:8px">✓ 批次 ${batch} 温控正常，可出库（无未处理告警）</div>`;
+    }else{
+      box.innerHTML=`<div style="color:#fca5a5;padding:8px">✗ 批次 ${batch} 有 ${d.pending_count} 条未处理超温告警，禁止出库：<br>` +
+        d.alerts.map(a=>`· ${a.message}（${a.create_time}）`).join('<br>') + '</div>';
+    }
+  }).catch(()=>{});
+}
+function simulateOutbound(){
+  const batch = document.getElementById('obBatch').value.trim();
+  if(!batch) return;
+  fetch('/temperature/outbound/simulate/', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({batch_no:batch})}).then(r=>r.json()).then(res=>{
+    const box = document.getElementById('obResult');
+    const d = res.data || {};
+    if(d.allowed){
+      box.innerHTML=`<div style="background:#052e16;border:1px solid #4ade80;color:#4ade80;padding:10px;border-radius:4px">✓ ${d.message||'准予出库'}</div>`;
+    }else{
+      box.innerHTML=`<div style="background:#450a0a;border:1px solid #ef4444;color:#fca5a5;padding:10px;border-radius:4px;animation:blink 1s infinite">✗ ${d.message||'禁止出库'}</div>`;
+    }
+  }).catch(()=>{});
+}
+
+loadOverview(); loadRecent(); loadAlerts(); loadTrace();
+setInterval(loadOverview, 3000);
+setInterval(loadRecent, 3000);
+setInterval(loadAlerts, 5000);
+</script>
+</body>
+</html>
